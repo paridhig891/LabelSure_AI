@@ -12,7 +12,7 @@ import {
   Lightbulb
 } from 'lucide-react';
 import { UserFoodProduct } from '../../types';
-import { commonFoodAdditivesDict, sampleFoodKnowledgeBase } from '../../data/userFoodData';
+import { consumerService } from '../../services/consumerService';
 import { PageHeader } from '../common/PageHeader';
 
 interface Message {
@@ -50,6 +50,25 @@ export const UserAIAssistantView: React.FC<UserAIAssistantViewProps> = ({
   };
 
   useEffect(() => {
+    const loadHistory = async () => {
+      try {
+        const history = await consumerService.getChatHistory();
+        if (history && history.length > 0) {
+          setMessages(history.map((h) => ({
+            id: h.id,
+            sender: h.sender,
+            text: h.text,
+            timestamp: h.timestamp
+          })));
+        }
+      } catch {
+        // Keep welcome message
+      }
+    };
+    loadHistory();
+  }, []);
+
+  useEffect(() => {
     scrollToBottom();
   }, [messages, isTyping]);
 
@@ -62,46 +81,9 @@ export const UserAIAssistantView: React.FC<UserAIAssistantViewProps> = ({
     'What are the mandatory Legal Metrology label declarations?'
   ];
 
-  // AI Response generator with domain knowledge
-  const generateResponse = (query: string): string => {
-    const q = query.toLowerCase();
-
-    // Diabetics / sugar query
-    if (q.includes('diabetic') || q.includes('diabetes') || q.includes('sugar')) {
-      if (currentProduct.nutrition.totalSugar > 10) {
-        return `⚠️ **High Sugar Advisory for Diabetics:**\n\n**${currentProduct.name}** contains **${currentProduct.nutrition.totalSugar}g total sugar (${currentProduct.nutrition.addedSugar}g added sugar)** per serving, which translates to over **37% sugar content by mass**.\n\n- **Impact:** It contains rapidly absorbable simple sugars (sucrose and invert sugar syrup) that cause a rapid spike in blood glucose levels.\n- **Recommendation:** Diabetics or those with insulin resistance should avoid this product or limit consumption to a single bite with high-fiber meals, or switch to whole-grain alternatives like oats biscuits with zero added sugar.`;
-      } else {
-        return `✅ **Low Sugar Profile:**\n\n**${currentProduct.name}** contains **${currentProduct.nutrition.totalSugar}g sugar**, which is within low glycemic thresholds. Moderate consumption should not cause rapid glucose spikes.`;
-      }
-    }
-
-    // INS 322 or Soy Lecithin query
-    if (q.includes('322') || q.includes('lecithin')) {
-      return `🔬 **INS 322 (Soy / Sunflower Lecithin):**\n\n- **Category:** Natural Emulsifier\n- **Function in this product:** Lecithin prevents the cocoa butter and vegetable fat from separating from water and milk solids. It gives chocolate coatings their velvety, smooth texture.\n- **Safety:** Rated **Completely Safe** (GRAS) by WHO and FSSAI. It is a natural phospholipid present in every cell membrane of the human body and acts as a beneficial source of dietary choline. Individuals with severe diagnosed soy allergies should check whether sunflower lecithin was used.`;
-    }
-
-    // Palm Oil query
-    if (q.includes('palm') || q.includes('saturated fat') || q.includes('fat')) {
-      return `🛢️ **Refined Palm Oil in Packaged Foods:**\n\n- **Why manufacturers use it:** Palm oil has very high chemical stability and a high smoke point, meaning it does not turn rancid easily on store shelves and is inexpensive.\n- **Health Impact:** Palm oil is approximately **50% saturated fatty acids** (primarily palmitic acid). Regular high consumption of saturated fats elevates LDL ("bad") cholesterol and contributes to arterial plaque build-up. WHO recommends keeping saturated fat intake below 10% of total daily calories (under 20g per day).`;
-    }
-
-    // Sodium / Salt query
-    if (q.includes('sodium') || q.includes('salt') || q.includes('hypertension') || q.includes('blood pressure')) {
-      return `🧂 **Sodium & Blood Pressure Guidance:**\n\n- **WHO Recommendation:** The World Health Organization recommends a maximum sodium intake of **2,000 mg/day** (equivalent to 5g or 1 teaspoon of table salt).\n- **Product Check:** **${currentProduct.name}** contains **${currentProduct.nutrition.sodium}mg sodium** per serving.\n- **Guidance:** Diets exceeding 2,000mg sodium daily draw excess water into the bloodstream, elevating arterial pressure and raising the risk of hypertension and stroke.`;
-    }
-
-    // Legal Metrology / Rules query
-    if (q.includes('metrology') || q.includes('rule') || q.includes('mandatory') || q.includes('label')) {
-      return `⚖️ **Mandatory Legal Metrology Declarations (PCR, 2011):**\n\nUnder **Rule 6 of the Legal Metrology (Packaged Commodities) Rules, 2011**, every retail packaged food commodity sold in India must display:\n1. Name and address of Manufacturer / Packer / Importer\n2. Generic or common name of the commodity\n3. Net quantity in standard metric units (kg, g, L, ml)\n4. Month and year of manufacture or pre-packing\n5. Maximum Retail Price (MRP) inclusive of all taxes\n6. Consumer grievance contact details (Name, Address, Phone, Email)\n7. Minimum font height based on package surface area (Schedule II)\n8. Country of origin (for imported goods)\n9. Veg / Non-Veg emblem (green / brown dot).`;
-    }
-
-    // General fallback
-    return `💡 **Food & Packaging Intelligence:**\n\nRegarding your question about **"${query}"**:\n\nPackaged food labels provide crucial statutory and nutritional information:\n- **Ingredients List:** Arranged in descending order of weight. The first 3 ingredients represent the bulk of the product.\n- **Nutritional Table:** Always evaluate the serving size versus the entire packet weight. Often, small packages contain 2 to 3 servings!\n- **Additives:** E-numbers and INS codes are internationally standardized codes for food additives authorized by regulatory authorities.\n\nFeel free to ask me to analyze specific ingredients, allergens, or calorie calculations!`;
-  };
-
-  const handleSendMessage = (textToSend?: string) => {
+  const handleSendMessage = async (textToSend?: string) => {
     const text = textToSend || inputText;
-    if (!text.trim()) return;
+    if (!text.trim() || isTyping) return;
 
     const userMessage: Message = {
       id: `USER-${Date.now()}`,
@@ -114,17 +96,26 @@ export const UserAIAssistantView: React.FC<UserAIAssistantViewProps> = ({
     if (!textToSend) setInputText('');
     setIsTyping(true);
 
-    setTimeout(() => {
-      const responseText = generateResponse(text);
+    try {
+      const aiReply = await consumerService.sendChatMessage(text.trim(), currentProduct.id);
       const assistantMessage: Message = {
-        id: `AI-${Date.now()}`,
+        id: aiReply.id,
         sender: 'assistant',
-        text: responseText,
-        timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+        text: aiReply.text,
+        timestamp: aiReply.timestamp
       };
       setMessages((prev) => [...prev, assistantMessage]);
+    } catch (err: any) {
+      const errorMessage: Message = {
+        id: `ERR-${Date.now()}`,
+        sender: 'assistant',
+        text: `⚠️ **AI Assistant Unavailable:** ${err?.message || 'Could not reach Gemini AI backend. Please verify GEMINI_API_KEY in backend/.env.'}`,
+        timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+      };
+      setMessages((prev) => [...prev, errorMessage]);
+    } finally {
       setIsTyping(false);
-    }, 800);
+    }
   };
 
   return (

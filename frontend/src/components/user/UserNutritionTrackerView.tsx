@@ -14,6 +14,7 @@ import {
   ArrowRight
 } from 'lucide-react';
 import { UserFoodProduct, ConsumptionLogEntry } from '../../types';
+import { consumerService } from '../../services/consumerService';
 import { PageHeader } from '../common/PageHeader';
 import { useToast } from '../common/Toast';
 
@@ -21,8 +22,6 @@ interface UserNutritionTrackerViewProps {
   currentProduct: UserFoodProduct;
   onNavigate: (view: string) => void;
 }
-
-const STORAGE_KEY = 'labelsure_nutrition_log_v1';
 
 export const UserNutritionTrackerView: React.FC<UserNutritionTrackerViewProps> = ({
   currentProduct,
@@ -38,46 +37,18 @@ export const UserNutritionTrackerView: React.FC<UserNutritionTrackerViewProps> =
   // Cumulative intake log
   const [logEntries, setLogEntries] = useState<ConsumptionLogEntry[]>([]);
 
-  // Load saved intake log from localStorage on mount
+  // Load saved intake log from MySQL backend on mount
   useEffect(() => {
-    try {
-      const saved = localStorage.getItem(STORAGE_KEY);
-      if (saved) {
-        setLogEntries(JSON.parse(saved));
-      } else {
-        // Initial demo entry
-        const initialLog: ConsumptionLogEntry[] = [
-          {
-            id: 'LOG-001',
-            timestamp: new Date(Date.now() - 3600000 * 3).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-            productName: 'FreshBite Choco Delight Biscuits',
-            quantityServings: 1,
-            totalGrams: 30,
-            calories: 144,
-            sugar: 11.2,
-            fat: 6.2,
-            saturatedFat: 3.4,
-            protein: 1.8,
-            sodium: 118
-          }
-        ];
-        setLogEntries(initialLog);
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(initialLog));
+    const loadLogs = async () => {
+      try {
+        const logs = await consumerService.getNutritionLogs();
+        setLogEntries(logs || []);
+      } catch {
+        setLogEntries([]);
       }
-    } catch {
-      console.warn('Could not read saved nutrition log');
-    }
+    };
+    loadLogs();
   }, []);
-
-  // Save to localStorage when logEntries update
-  const saveLog = (updated: ConsumptionLogEntry[]) => {
-    setLogEntries(updated);
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(updated));
-    } catch (e) {
-      console.error('Storage error', e);
-    }
-  };
 
   const nut = currentProduct.nutrition;
   // Grams multiplier based on whether user entered servings or grams
@@ -92,38 +63,49 @@ export const UserNutritionTrackerView: React.FC<UserNutritionTrackerViewProps> =
   const calcSodium = Math.round(nut.sodium * multiplier);
   const calcGrams = Math.round(30 * multiplier);
 
-  // Add current calculated intake to cumulative log
-  const handleLogIntake = () => {
-    const newEntry: ConsumptionLogEntry = {
-      id: `LOG-${Date.now().toString().slice(-4)}`,
-      timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-      productName: currentProduct.name,
-      quantityServings: Number(multiplier.toFixed(1)),
-      totalGrams: calcGrams,
-      calories: calcCalories,
-      sugar: calcSugar,
-      fat: calcFat,
-      saturatedFat: calcSatFat,
-      protein: calcProtein,
-      sodium: calcSodium
-    };
-
-    const updated = [newEntry, ...logEntries];
-    saveLog(updated);
-    showToast('success', 'Logged to Daily Tracker', `${calcCalories} kcal and ${calcSugar}g sugar recorded.`);
+  // Add current calculated intake to cumulative log in MySQL
+  const handleLogIntake = async () => {
+    try {
+      const saved = await consumerService.addNutritionLog({
+        productId: currentProduct.id,
+        timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+        productName: currentProduct.name,
+        quantityServings: Number(multiplier.toFixed(1)),
+        totalGrams: calcGrams,
+        calories: calcCalories,
+        sugar: calcSugar,
+        fat: calcFat,
+        saturatedFat: calcSatFat,
+        protein: calcProtein,
+        sodium: calcSodium
+      });
+      setLogEntries((prev) => [saved, ...prev]);
+      showToast('success', 'Logged to Daily Tracker', `${calcCalories} kcal and ${calcSugar}g sugar saved to database.`);
+    } catch (err: any) {
+      showToast('error', 'Failed to Log Intake', err?.message || 'Backend error.');
+    }
   };
 
   // Remove entry from log
-  const handleDeleteEntry = (id: string) => {
-    const updated = logEntries.filter((item) => item.id !== id);
-    saveLog(updated);
-    showToast('info', 'Entry Removed', 'Daily totals updated.');
+  const handleDeleteEntry = async (id: string) => {
+    try {
+      await consumerService.deleteNutritionLog(id);
+      setLogEntries((prev) => prev.filter((item) => item.id !== id));
+      showToast('info', 'Entry Removed', 'Daily totals updated.');
+    } catch (err: any) {
+      showToast('error', 'Delete Failed', err?.message || 'Could not delete log.');
+    }
   };
 
   // Clear entire daily log
-  const handleClearLog = () => {
-    saveLog([]);
-    showToast('info', 'Daily Log Cleared', 'Intake totals reset for today.');
+  const handleClearLog = async () => {
+    try {
+      await consumerService.clearNutritionLogs();
+      setLogEntries([]);
+      showToast('info', 'Daily Log Cleared', 'Intake totals reset for today.');
+    } catch (err: any) {
+      showToast('error', 'Clear Failed', err?.message || 'Could not clear logs.');
+    }
   };
 
   // Cumulative Totals Calculation

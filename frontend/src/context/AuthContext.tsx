@@ -2,44 +2,51 @@ import React, { createContext, useContext, useState, useEffect } from 'react';
 import { User, UserRole } from '../types';
 import { apiClient } from '../services/apiClient';
 
-export const DEMO_INSPECTOR: User = {
-  id: 'USR-INSP-01',
-  name: 'Rajesh Sharma',
-  badgeNumber: 'LMO-MP-412',
-  email: 'rajesh.sharma@metrology.gov.in',
-  department: 'Legal Metrology Enforcement Directorate',
-  jurisdiction: 'Zone IV, Bhopal Division',
-  role: 'inspector',
-  designation: 'Legal Metrology Officer (Grade-I)'
+export const SEEDED_INSPECTOR_HINT = {
+  identifier: 'LMO-MP-412',
+  email: 'rajesh.sharma@metrology.gov.in'
 };
 
-export const DEMO_USER: User = {
-  id: 'USR-CITIZEN-01',
-  name: 'Priya Sharma',
-  badgeNumber: 'CITIZEN-IN-9821',
-  email: 'priya.sharma@gmail.com',
-  department: 'Consumer Health & Nutrition Portal',
-  jurisdiction: 'National Citizen Portal',
-  role: 'user',
-  designation: 'Consumer / Citizen User',
-  dietaryPreferences: ['vegetarian', 'low-sugar']
+export const SEEDED_USER_HINT = {
+  email: 'priya.sharma@gmail.com'
 };
+
+export interface RegisterPayload {
+  name: string;
+  email: string;
+  password: string;
+  role: UserRole;
+  badgeNumber?: string;
+  department?: string;
+  jurisdiction?: string;
+  designation?: string;
+  dietaryPreferences?: string[];
+}
 
 interface AuthContextType {
   user: User | null;
   token: string | null;
   isAuthenticated: boolean;
   isLoading: boolean;
-  login: (badgeOrEmail: string, password?: string, forceRole?: UserRole) => Promise<{ success: boolean; error?: string }>;
+  login: (badgeOrEmail: string, password: string) => Promise<{ success: boolean; error?: string }>;
+  register: (payload: RegisterPayload) => Promise<{ success: boolean; error?: string }>;
   logout: () => void;
   switchRole: (targetRole: UserRole) => void;
-  updateUserProfile: (updates: Partial<User>) => void;
+  updateUserProfile: (updates: Partial<User>) => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
-const TOKEN_KEY = 'labelsure_auth_token';
-const USER_KEY = 'labelsure_user_session';
+const TOKEN_KEY = 'labelsure_jwt_v2';
+const USER_KEY = 'labelsure_user_v2';
+
+const isRealJwt = (t: string | null): t is string =>
+  !!t && /^[^.]+\.[^.]+\.[^.]+$/.test(t);
+
+const normalizeUser = (u: User): User => ({
+  ...u,
+  role: String(u.role).toLowerCase() === 'inspector' ? 'inspector' : 'user'
+});
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [user, setUser] = useState<User | null>(null);
@@ -47,96 +54,97 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [isLoading, setIsLoading] = useState<boolean>(true);
 
   useEffect(() => {
-    // Restore session on load
-    try {
-      const savedToken = localStorage.getItem(TOKEN_KEY);
-      const savedUserStr = localStorage.getItem(USER_KEY);
+    const restoreSession = async () => {
+      try {
+        // Clear any legacy mock/mixed session keys
+        localStorage.removeItem('labelsure_auth_token');
+        localStorage.removeItem('labelsure_user_session');
+        localStorage.removeItem('labelsure_token');
 
-      if (savedToken && savedUserStr) {
-        const parsedUser = JSON.parse(savedUserStr);
-        setUser(parsedUser);
-        setToken(savedToken);
-        apiClient.setToken(savedToken);
-      } else {
-        // Default to initialized Inspector for seamless experience
-        setUser(DEMO_INSPECTOR);
-        const demoToken = 'jwt-mock-inspector-token-2026';
-        setToken(demoToken);
-        localStorage.setItem(TOKEN_KEY, demoToken);
-        localStorage.setItem(USER_KEY, JSON.stringify(DEMO_INSPECTOR));
-        apiClient.setToken(demoToken);
+        const savedToken = localStorage.getItem(TOKEN_KEY);
+        const savedUserStr = localStorage.getItem(USER_KEY);
+
+        if (isRealJwt(savedToken)) {
+          apiClient.setToken(savedToken);
+          setToken(savedToken);
+          if (savedUserStr) {
+            setUser(normalizeUser(JSON.parse(savedUserStr)));
+          }
+          // Verify token with backend /auth/me
+          try {
+            const freshUser = await apiClient.get<User>('/auth/me');
+            if (freshUser) {
+              const norm = normalizeUser(freshUser);
+              setUser(norm);
+              localStorage.setItem(USER_KEY, JSON.stringify(norm));
+            }
+          } catch (err: any) {
+            if (err?.status === 401 || err?.status === 403) {
+              localStorage.removeItem(TOKEN_KEY);
+              localStorage.removeItem(USER_KEY);
+              apiClient.setToken(null);
+              setToken(null);
+              setUser(null);
+            }
+          }
+        } else {
+          localStorage.removeItem(TOKEN_KEY);
+          localStorage.removeItem(USER_KEY);
+          apiClient.setToken(null);
+        }
+      } catch {
+        setUser(null);
+        setToken(null);
+      } finally {
+        setIsLoading(false);
       }
-    } catch (e) {
-      console.warn('Failed to parse saved session, using default inspector', e);
-      setUser(DEMO_INSPECTOR);
+    };
+    restoreSession();
+  }, []);
+
+  const login = async (badgeOrEmail: string, password: string): Promise<{ success: boolean; error?: string }> => {
+    setIsLoading(true);
+    try {
+      const response = await apiClient.post<{ token: string; user: User }>('/auth/login', {
+        identifier: badgeOrEmail.trim(),
+        password
+      });
+      const norm = normalizeUser(response.user);
+      setUser(norm);
+      setToken(response.token);
+      localStorage.setItem(TOKEN_KEY, response.token);
+      localStorage.setItem(USER_KEY, JSON.stringify(norm));
+      apiClient.setToken(response.token);
+      return { success: true };
+    } catch (err: any) {
+      return { success: false, error: err?.message || 'Authentication failed. Ensure backend & MySQL are running.' };
     } finally {
       setIsLoading(false);
     }
-  }, []);
+  };
 
-  const login = async (badgeOrEmail: string, password?: string, forceRole?: UserRole): Promise<{ success: boolean; error?: string }> => {
+  const register = async (payload: RegisterPayload): Promise<{ success: boolean; error?: string }> => {
     setIsLoading(true);
-    const identifier = badgeOrEmail.trim().toLowerCase();
-
-    // Try backend authentication endpoint if alive
     try {
-      const response = await apiClient.post<{ token: string; user: User }>('/auth/login', {
-        identifier,
-        password: password || 'default'
-      });
-      if (response && response.token && response.user) {
-        setUser(response.user);
-        setToken(response.token);
-        localStorage.setItem(TOKEN_KEY, response.token);
-        localStorage.setItem(USER_KEY, JSON.stringify(response.user));
-        apiClient.setToken(response.token);
-        setIsLoading(false);
-        return { success: true };
-      }
-    } catch (apiErr) {
-      console.info('Backend auth endpoint offline/unreachable; using local authenticated directory.');
+      const response = await apiClient.post<{ token: string; user: User }>('/auth/register', payload);
+      const norm = normalizeUser(response.user);
+      setUser(norm);
+      setToken(response.token);
+      localStorage.setItem(TOKEN_KEY, response.token);
+      localStorage.setItem(USER_KEY, JSON.stringify(norm));
+      apiClient.setToken(response.token);
+      return { success: true };
+    } catch (err: any) {
+      return { success: false, error: err?.message || 'Registration failed.' };
+    } finally {
+      setIsLoading(false);
     }
-
-    let authenticatedUser: User;
-    let assignedToken: string;
-
-    if (forceRole === 'user' || identifier.includes('citizen') || identifier.includes('user') || identifier.includes('@gmail') || identifier.includes('@yahoo')) {
-      authenticatedUser = {
-        ...DEMO_USER,
-        name: identifier.includes('@') ? identifier.split('@')[0].replace('.', ' ') : DEMO_USER.name,
-        email: identifier.includes('@') ? identifier : DEMO_USER.email
-      };
-      assignedToken = 'jwt-prod-citizen-session-2026';
-    } else {
-      authenticatedUser = {
-        ...DEMO_INSPECTOR,
-        badgeNumber: badgeOrEmail.trim() ? badgeOrEmail.trim().toUpperCase() : DEMO_INSPECTOR.badgeNumber
-      };
-      assignedToken = 'jwt-prod-inspector-session-mp-2026';
-    }
-
-    setUser(authenticatedUser);
-    setToken(assignedToken);
-    localStorage.setItem(TOKEN_KEY, assignedToken);
-    localStorage.setItem(USER_KEY, JSON.stringify(authenticatedUser));
-    apiClient.setToken(assignedToken);
-    setIsLoading(false);
-
-    return { success: true };
   };
 
   const switchRole = (targetRole: UserRole) => {
-    if (targetRole === 'user') {
-      setUser(DEMO_USER);
-      setToken('jwt-prod-citizen-session-2026');
-      localStorage.setItem(TOKEN_KEY, 'jwt-prod-citizen-session-2026');
-      localStorage.setItem(USER_KEY, JSON.stringify(DEMO_USER));
-    } else {
-      setUser(DEMO_INSPECTOR);
-      setToken('jwt-prod-inspector-session-mp-2026');
-      localStorage.setItem(TOKEN_KEY, 'jwt-prod-inspector-session-mp-2026');
-      localStorage.setItem(USER_KEY, JSON.stringify(DEMO_INSPECTOR));
-    }
+    // Log out so user can authenticate into the target role cleanly
+    logout();
+    void targetRole;
   };
 
   const logout = () => {
@@ -147,9 +155,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     apiClient.setToken(null);
   };
 
-  const updateUserProfile = (updates: Partial<User>) => {
+  const updateUserProfile = async (updates: Partial<User>) => {
     if (!user) return;
-    const updated = { ...user, ...updates };
+    const updated = normalizeUser(await apiClient.put<User>('/auth/profile', updates));
     setUser(updated);
     localStorage.setItem(USER_KEY, JSON.stringify(updated));
   };
@@ -162,6 +170,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         isAuthenticated: !!user,
         isLoading,
         login,
+        register,
         logout,
         switchRole,
         updateUserProfile

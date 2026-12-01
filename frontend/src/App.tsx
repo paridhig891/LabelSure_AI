@@ -3,14 +3,11 @@ import {
   InspectionRecord, 
   ComplianceRule, 
   InspectorReview, 
-  DeclarationItem, 
   Violation,
   UserFoodProduct 
 } from './types';
 import { apiService } from './services/api';
-import { mockInspections } from './data/mockInspections';
-import { defaultComplianceRules } from './data/complianceRules';
-import { sampleUserProducts } from './data/userFoodData';
+import { consumerService } from './services/consumerService';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { Navbar } from './components/Navbar';
 import { Sidebar } from './components/Sidebar';
@@ -37,6 +34,42 @@ import { UserAIAssistantView } from './components/user/UserAIAssistantView';
 
 import { useToast } from './components/common/Toast';
 
+const FALLBACK_EMPTY_PRODUCT: UserFoodProduct = {
+  id: 'PENDING-SCAN',
+  name: 'No Product Scanned Yet',
+  brand: 'Upload a food label to begin',
+  category: 'Packaged Food',
+  claimedNetWeight: '—',
+  imageUrl: '',
+  vegClassification: 'unknown',
+  nutrition: {
+    servingSize: '30 g',
+    calories: 0,
+    totalFat: 0,
+    saturatedFat: 0,
+    transFat: 0,
+    carbohydrates: 0,
+    totalSugar: 0,
+    addedSugar: 0,
+    protein: 0,
+    sodium: 0,
+    fiber: 0
+  },
+  ingredients: [],
+  healthAlerts: [],
+  dietaryFlags: {},
+  alternatives: [],
+  complianceSummary: {
+    score: 0,
+    status: 'REQUIRES_REVIEW',
+    mrp: '—',
+    batchNo: '—',
+    expiryDate: '—',
+    manufacturer: '—',
+    grievanceContact: '—'
+  }
+};
+
 const PortalLayout: React.FC = () => {
   const { user, isAuthenticated, login } = useAuth();
   const { showToast } = useToast();
@@ -45,99 +78,101 @@ const PortalLayout: React.FC = () => {
 
   // Navigation State
   const [activeView, setActiveView] = useState<string>(userRole === 'inspector' ? 'dashboard' : 'user-scan');
-  const [selectedInspection, setSelectedInspection] = useState<InspectionRecord | null>(mockInspections[0]);
+  const [selectedInspection, setSelectedInspection] = useState<InspectionRecord | null>(null);
   const [presetScenarioForScan, setPresetScenarioForScan] = useState<'compliant' | 'violations' | 'review' | null>(null);
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState<boolean>(false);
 
-  // Active User Food Product for Citizen Section
-  const [currentUserProduct, setCurrentUserProduct] = useState<UserFoodProduct>(sampleUserProducts[0]);
+  // Active User Food Product & Catalog for Citizen Section
+  const [userProducts, setUserProducts] = useState<UserFoodProduct[]>([]);
+  const [currentUserProduct, setCurrentUserProduct] = useState<UserFoodProduct>(FALLBACK_EMPTY_PRODUCT);
 
   // Global Modals State
   const [showGlobalReportModal, setShowGlobalReportModal] = useState<boolean>(false);
   const [showGlobalReviewModal, setShowGlobalReviewModal] = useState<boolean>(false);
   const [targetViolationForReview, setTargetViolationForReview] = useState<Violation | null>(null);
 
-  // Data Store
-  const [inspections, setInspections] = useState<InspectionRecord[]>(mockInspections);
-  const [rules, setRules] = useState<ComplianceRule[]>(defaultComplianceRules);
+  // Data Store (Loaded from MySQL Backend)
+  const [inspections, setInspections] = useState<InspectionRecord[]>([]);
+  const [rules, setRules] = useState<ComplianceRule[]>([]);
 
   useEffect(() => {
+    if (!isAuthenticated || !user) return;
     const loadInitialData = async () => {
-      const insp = await apiService.getInspections();
-      const r = await apiService.getRules();
-      setInspections(insp);
-      setRules(r);
-      if (insp.length > 0 && !selectedInspection) {
-        setSelectedInspection(insp[0]);
+      try {
+        if (user.role === 'inspector') {
+          const [insp, r] = await Promise.all([
+            apiService.getInspections().catch(() => []),
+            apiService.getRules().catch(() => [])
+          ]);
+          setInspections(insp);
+          setRules(r);
+          if (insp.length > 0) {
+            setSelectedInspection(insp[0]);
+          }
+        } else {
+          const prods = await consumerService.getProducts().catch(() => []);
+          if (prods.length > 0) {
+            setUserProducts(prods);
+            setCurrentUserProduct(prods[0]);
+          }
+        }
+      } catch (err) {
+        console.error('Failed to load backend data', err);
       }
     };
     loadInitialData();
-  }, []);
+  }, [isAuthenticated, user?.id, user?.role]);
 
-  // Update active view when role changes
+  // Reset active view cleanly whenever the logged-in user or role changes
   useEffect(() => {
-    if (userRole === 'user' && !activeView.startsWith('user-') && activeView !== 'settings') {
+    if (!user) return;
+    if (user.role === 'user') {
       setActiveView('user-scan');
-    } else if (userRole === 'inspector' && activeView.startsWith('user-')) {
+    } else {
       setActiveView('dashboard');
     }
-  }, [userRole]);
+  }, [user?.id, user?.role]);
 
-  // Quick Demo Trigger for package pipeline evaluation
   const handleLaunchDemoScenario = async (scenario: 'compliant' | 'violations' | 'review') => {
     if (!isAuthenticated) {
-      await login('LMO-MP-412');
+      await login('LMO-MP-412', 'GovMetrology@2026');
     }
-    let targetId = 'INSP-2026-0891';
-    if (scenario === 'violations') targetId = 'INSP-2026-0892';
-    if (scenario === 'review') targetId = 'INSP-2026-0893';
-
-    const match = inspections.find((i) => i.id === targetId) || inspections[0];
-    setSelectedInspection(match);
-
-    // Map to consumer demo product as well
-    if (scenario === 'violations') {
-      setCurrentUserProduct(sampleUserProducts[1]);
-    } else {
-      setCurrentUserProduct(sampleUserProducts[0]);
-    }
-
+    setPresetScenarioForScan(scenario);
     if (userRole === 'inspector') {
-      setShowGlobalReportModal(true);
-      showToast('info', 'Loaded standard package certificate', match.product.name);
+      setActiveView('new-inspection');
+      showToast('info', 'Preset Loaded', 'Ready to run Gemini Vision inspection.');
     } else {
       setActiveView('user-scan');
-      showToast('info', 'Loaded consumer food evaluation', match.product.name);
     }
   };
 
-  // When Inspector runs analysis from "Start New Inspection"
   const handleInspectionComplete = async (record: InspectionRecord) => {
-    const saved = await apiService.saveInspection(record);
-    setInspections((prev) => [saved, ...prev.filter((i) => i.id !== saved.id)]);
-    setSelectedInspection(saved);
+    setInspections((prev) => [record, ...prev.filter((i) => i.id !== record.id)]);
+    setSelectedInspection(record);
     setShowGlobalReportModal(true);
     showToast('success', 'Package Analysis Completed', 'Certificate generated and Rule 6 compliance evaluated.');
   };
 
-  // When Inspector saves review determination
   const handleSaveReview = async (review: InspectorReview) => {
     if (!selectedInspection) return;
-    const updated = await apiService.submitInspectorReview(selectedInspection.id, review);
-    if (updated) {
-      setSelectedInspection(updated);
-      setInspections((prev) => prev.map((i) => (i.id === updated.id ? updated : i)));
-      showToast('success', 'Statutory Determination Recorded', 'Digitally signed and archived in inspection certificates.');
+    try {
+      const updated = await apiService.submitInspectorReview(selectedInspection.id, review);
+      if (updated) {
+        setSelectedInspection(updated);
+        setInspections((prev) => prev.map((i) => (i.id === updated.id ? updated : i)));
+        showToast('success', 'Statutory Determination Recorded', 'Digitally signed and archived in MySQL.');
+      }
+    } catch (err: any) {
+      showToast('error', 'Review Failed', err?.message || 'Could not save review.');
     }
     setShowGlobalReviewModal(false);
     setTargetViolationForReview(null);
   };
 
-  // Rules management
   const handleToggleRule = async (ruleId: string, currentActive: boolean) => {
     const updated = await apiService.updateRule(ruleId, { active: !currentActive });
     if (updated) {
-      setRules((prev) => prev.map((r) => (r.ruleId === ruleId ? updated! : r)));
+      setRules((prev) => prev.map((r) => (r.ruleId === ruleId ? updated : r)));
       showToast('info', 'Rule Status Updated', `Statutory Rule ${ruleId} is now ${!currentActive ? 'Active' : 'Inactive'}.`);
     }
   };
@@ -146,6 +181,11 @@ const PortalLayout: React.FC = () => {
     const created = await apiService.createRule(newRule);
     setRules((prev) => [created, ...prev]);
     showToast('success', 'Rule Registered', `New statutory rule ${created.ruleId} registered into Rule Engine.`);
+  };
+
+  const handleSelectUserProduct = (product: UserFoodProduct) => {
+    setCurrentUserProduct(product);
+    setUserProducts((prev) => [product, ...prev.filter((p) => p.id !== product.id)]);
   };
 
   const handleNavigate = (view: string) => {
@@ -166,7 +206,6 @@ const PortalLayout: React.FC = () => {
 
   return (
     <div className="min-h-screen bg-slate-50 flex flex-col font-sans text-slate-900">
-      {/* Top Navigation Bar */}
       <Navbar
         onLaunchDemoScenario={handleLaunchDemoScenario}
         onNavigate={handleNavigate}
@@ -175,10 +214,7 @@ const PortalLayout: React.FC = () => {
         onToggleMobileSidebar={() => setIsMobileSidebarOpen(!isMobileSidebarOpen)}
       />
 
-      {/* Main Workspace: Sidebar + Viewport */}
       <div className="flex-1 flex overflow-hidden">
-        
-        {/* Sidebar */}
         <Sidebar
           activeView={activeView}
           onNavigate={handleNavigate}
@@ -188,15 +224,8 @@ const PortalLayout: React.FC = () => {
           onCloseMobile={() => setIsMobileSidebarOpen(false)}
         />
 
-        {/* View Content Area */}
         <main className="flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8 bg-slate-50">
-          
-          {/* ======================================================== */}
-          {/* SECTION A: ENFORCEMENT OFFICER VIEWS                     */}
-          {/* ======================================================== */}
-          
-          {/* 1. Dashboard View */}
-          {activeView === 'dashboard' && (
+          {userRole === 'inspector' && activeView === 'dashboard' && (
             <DashboardView
               inspections={inspections}
               onNavigate={handleNavigate}
@@ -208,16 +237,14 @@ const PortalLayout: React.FC = () => {
             />
           )}
 
-          {/* 2. New Inspection Intake */}
-          {activeView === 'new-inspection' && (
+          {userRole === 'inspector' && activeView === 'new-inspection' && (
             <NewInspectionView
               onInspectionComplete={handleInspectionComplete}
               presetScenario={presetScenarioForScan}
             />
           )}
 
-          {/* 3. Inspection History */}
-          {activeView === 'history' && (
+          {userRole === 'inspector' && activeView === 'history' && (
             <InspectionHistoryView
               inspections={inspections}
               onSelectInspection={(insp) => {
@@ -227,13 +254,11 @@ const PortalLayout: React.FC = () => {
             />
           )}
 
-          {/* 4. Inspection Certificates Archive */}
-          {activeView === 'reports' && (
+          {userRole === 'inspector' && activeView === 'reports' && (
             <ReportsArchiveView inspections={inspections} />
           )}
 
-          {/* 5. Compliance Rules Management */}
-          {activeView === 'rules' && (
+          {userRole === 'inspector' && activeView === 'rules' && (
             <RulesManagementView
               rules={rules}
               onToggleRule={handleToggleRule}
@@ -242,82 +267,72 @@ const PortalLayout: React.FC = () => {
             />
           )}
 
-          {/* ======================================================== */}
-          {/* SECTION B: CITIZEN / USER VIEWS (All 7 Features)         */}
-          {/* ======================================================== */}
-
-          {/* 1. User Product Scanner & Report */}
-          {activeView === 'user-scan' && (
+          {userRole === 'user' && activeView === 'user-scan' && (
             <UserProductScannerView
               currentProduct={currentUserProduct}
-              onSelectProduct={(p) => setCurrentUserProduct(p)}
+              products={userProducts}
+              onSelectProduct={handleSelectUserProduct}
               onNavigate={handleNavigate}
             />
           )}
 
-          {/* 2. Dietary Preference Filter */}
-          {activeView === 'user-dietary' && (
+          {userRole === 'user' && activeView === 'user-dietary' && (
             <UserDietaryFilterView
               currentProduct={currentUserProduct}
               onNavigate={handleNavigate}
             />
           )}
 
-          {/* 3. Health Warnings */}
-          {activeView === 'user-health' && (
+          {userRole === 'user' && activeView === 'user-health' && (
             <UserHealthWarningsView
               currentProduct={currentUserProduct}
               onNavigate={handleNavigate}
             />
           )}
 
-          {/* 4. Ingredient Explanation */}
-          {activeView === 'user-ingredients' && (
+          {userRole === 'user' && activeView === 'user-ingredients' && (
             <UserIngredientExplainerView
               currentProduct={currentUserProduct}
               onNavigate={handleNavigate}
             />
           )}
 
-          {/* 5. Personalized Recommendations */}
-          {activeView === 'user-recommendations' && (
+          {userRole === 'user' && activeView === 'user-recommendations' && (
             <UserRecommendationsView
               currentProduct={currentUserProduct}
               onNavigate={handleNavigate}
             />
           )}
 
-          {/* 6. Food Consumption & Nutrition Tracking */}
-          {activeView === 'user-tracker' && (
+          {userRole === 'user' && activeView === 'user-tracker' && (
             <UserNutritionTrackerView
               currentProduct={currentUserProduct}
               onNavigate={handleNavigate}
             />
           )}
 
-          {/* 7. AI Food Assistant */}
-          {activeView === 'user-assistant' && (
+          {userRole === 'user' && activeView === 'user-assistant' && (
             <UserAIAssistantView
               currentProduct={currentUserProduct}
               onNavigate={handleNavigate}
             />
           )}
 
-          {/* Settings & Profile (shared / tailored) */}
           {activeView === 'settings' && <SettingsView />}
-
         </main>
       </div>
 
-      {/* Global Official Inspection Report Modal */}
       {showGlobalReportModal && currentActiveInspection && (
         <InspectionReportModal
           inspection={currentActiveInspection}
           onClose={() => setShowGlobalReportModal(false)}
+          onOpenReview={userRole === 'inspector' ? () => {
+            setShowGlobalReportModal(false);
+            setShowGlobalReviewModal(true);
+          } : undefined}
         />
       )}
 
-      {/* Global Inspector Review Modal */}
       {showGlobalReviewModal && currentActiveInspection && (
         <ManualReviewModal
           inspection={currentActiveInspection}

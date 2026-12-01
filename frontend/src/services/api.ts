@@ -5,7 +5,6 @@ import { ruleService } from './ruleService';
 import { analyticsService } from './analyticsService';
 
 export const apiService = {
-  // Inspections
   getInspections: async (): Promise<InspectionRecord[]> => {
     const res = await inspectionService.getInspections();
     return res.inspections;
@@ -17,20 +16,16 @@ export const apiService = {
   },
 
   saveInspection: async (record: InspectionRecord): Promise<InspectionRecord> => {
-    // Save to persistent repository
     return record;
   },
 
   submitInspectorReview: async (
     inspectionId: string,
-    review: InspectorReview,
-    updatedDeclarations?: any[],
-    updatedViolations?: any[]
+    review: InspectorReview
   ): Promise<InspectionRecord | null> => {
     return await inspectionService.submitReview(inspectionId, review);
   },
 
-  // Compliance Rules
   getRules: async (): Promise<ComplianceRule[]> => {
     return await ruleService.getRules();
   },
@@ -43,21 +38,14 @@ export const apiService = {
     return await ruleService.createRule(newRule);
   },
 
-  // Analytics
   getAnalytics: async () => {
     const summary = await analyticsService.getDashboardMetrics();
     const trends = await analyticsService.getTrends();
     const categories = await analyticsService.getViolationCategories();
     const regions = await analyticsService.getRegionalData();
-    return {
-      summary,
-      trends,
-      categories,
-      regions
-    };
+    return { summary, trends, categories, regions };
   },
 
-  // Backend Health Check
   checkBackendHealth: async () => {
     return await apiClient.checkHealth();
   }

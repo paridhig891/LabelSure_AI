@@ -17,6 +17,7 @@ import {
   UserCheck
 } from 'lucide-react';
 import { UserRole } from '../types';
+import { useAuth } from '../context/AuthContext';
 
 interface SidebarProps {
   activeView: string;
@@ -35,6 +36,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   isMobileOpen = false,
   onCloseMobile
 }) => {
+  const { user } = useAuth();
   // Officer Navigation
   const officerSections = [
     {
@@ -190,8 +192,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 Legal Metrology Officer
               </span>
             </div>
-            <p className="text-xs font-semibold text-white mt-1">
-              Bhopal Central Zone
+            <p className="text-xs font-semibold text-white mt-1 truncate">
+              {user?.jurisdiction || 'Legal Metrology Division'}
             </p>
             <div className="flex items-center justify-between text-[10px] text-slate-400 mt-2 pt-2 border-t border-slate-700">
               <span>Standard: PCR 2011</span>
@@ -206,11 +208,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 Citizen Food Portal
               </span>
             </div>
-            <p className="text-xs font-semibold text-white mt-1">
-              Priya Sharma (Consumer)
+            <p className="text-xs font-semibold text-white mt-1 truncate">
+              {user?.name || 'Consumer'} (Consumer)
             </p>
             <div className="flex items-center justify-between text-[10px] text-emerald-400/80 mt-2 pt-2 border-t border-emerald-900/60">
-              <span>Diet: Vegetarian</span>
+              <span className="truncate max-w-[115px] capitalize">
+                Diet: {user?.dietaryPreferences?.[0] || 'Standard'}
+              </span>
               <span className="text-emerald-300 font-medium">Tracker Live</span>
             </div>
           </div>
@@ -219,6 +223,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         {/* Primary Action Button */}
         <div>
           <button
+            type="button"
             onClick={() => {
               onNavigate(currentRole === 'inspector' ? 'new-inspection' : 'user-scan');
               if (onCloseMobile) onCloseMobile();

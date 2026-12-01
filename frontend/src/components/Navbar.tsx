@@ -13,8 +13,7 @@ import {
   Scale,
   ChevronDown,
   Building2,
-  Apple,
-  ArrowLeftRight
+  Apple
 } from 'lucide-react';
 import { InspectionRecord } from '../types';
 import { useAuth } from '../context/AuthContext';
@@ -34,7 +33,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   isMobileSidebarOpen = false,
   onToggleMobileSidebar
 }) => {
-  const { user, logout, switchRole } = useAuth();
+  const { user, logout } = useAuth();
   const [timeString, setTimeString] = useState('');
   const [showDemoMenu, setShowDemoMenu] = useState(false);
   const [showProfileMenu, setShowProfileMenu] = useState(false);
@@ -143,31 +142,8 @@ export const Navbar: React.FC<NavbarProps> = ({
 
           {/* Center-Right Controls */}
           <div className="flex items-center space-x-2 sm:space-x-3">
-            
-            {/* Role Switcher Pill in Navbar */}
-            <button
-              onClick={() => {
-                const nextRole = isOfficer ? 'user' : 'inspector';
-                switchRole(nextRole);
-                onNavigate(nextRole === 'inspector' ? 'dashboard' : 'user-scan');
-              }}
-              className={`flex items-center space-x-1.5 text-xs font-semibold px-3 py-1.5 rounded-lg border transition cursor-pointer shadow-xs ${
-                isOfficer
-                  ? 'bg-emerald-950/80 hover:bg-emerald-900/90 text-emerald-300 border-emerald-700/60'
-                  : 'bg-blue-950/80 hover:bg-blue-900/90 text-blue-300 border-blue-700/60'
-              }`}
-              title="Switch portal perspective"
-            >
-              <ArrowLeftRight className="h-3.5 w-3.5" />
-              <span className="hidden md:inline">
-                {isOfficer ? 'Switch to Citizen Portal' : 'Switch to Officer Portal'}
-              </span>
-              <span className="md:hidden">
-                {isOfficer ? 'Citizen' : 'Officer'}
-              </span>
-            </button>
-
-            {/* Quick Demo Scenarios Dropdown */}
+            {/* Quick Demo Scenarios Dropdown (Officer Portal Only) */}
+            {isOfficer && (
             <div className="relative" ref={demoRef}>
               <button
                 onClick={() => setShowDemoMenu(!showDemoMenu)}
@@ -214,6 +190,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                 </div>
               )}
             </div>
+            )}
 
             {/* Time Stamp Clock */}
             <div className="hidden xl:flex items-center space-x-1.5 text-slate-400 text-xs font-mono bg-slate-950/60 px-2.5 py-1 rounded-md border border-slate-800">

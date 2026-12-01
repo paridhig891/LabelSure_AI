@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { 
   BarChart3, 
   TrendingUp, 
@@ -25,20 +25,60 @@ import {
   Pie,
   Legend
 } from 'recharts';
-import { 
-  mockAnalyticsSummary, 
-  inspectionTrendData, 
-  violationCategoryData, 
-  regionalDistrictData,
-  categoryBreakdown
-} from '../../data/mockAnalytics';
+import { inspectionService } from '../../services/inspectionService';
+import { InspectionRecord } from '../../types';
 
 export const AnalyticsView: React.FC = () => {
+  const [inspections, setInspections] = useState<InspectionRecord[]>([]);
+
+  useEffect(() => {
+    inspectionService.getInspections()
+      .then((res) => setInspections(res.inspections || []))
+      .catch(() => setInspections([]));
+  }, []);
+
+  const totalInspections = inspections.length;
+  const compliantCount = inspections.filter((i) => i.status === 'COMPLIANT').length;
+  const complianceRatePercent = totalInspections > 0 ? Number(((compliantCount / totalInspections) * 100).toFixed(1)) : 0;
+  const averageProcessingTimeSec = totalInspections > 0
+    ? Number((inspections.reduce((acc, i) => acc + (i.processingTimeMs || 1400), 0) / totalInspections / 1000).toFixed(2))
+    : 0;
+  const violationCount = inspections.filter((i) => i.status === 'POTENTIAL_VIOLATIONS').length;
+  const reviewCount = inspections.filter((i) => i.status === 'REQUIRES_REVIEW').length;
+
   const pieData = [
-    { name: 'Compliant Clearances', value: mockAnalyticsSummary.compliantCount, color: '#10b981' },
-    { name: 'Potential Violations', value: mockAnalyticsSummary.potentialViolationsCount, color: '#ef4444' },
-    { name: 'Requires Physical Review', value: mockAnalyticsSummary.requiresReviewCount, color: '#f59e0b' }
+    { name: 'Compliant Clearances', value: compliantCount, color: '#10b981' },
+    { name: 'Potential Violations', value: violationCount, color: '#ef4444' },
+    { name: 'Requires Physical Review', value: reviewCount, color: '#f59e0b' }
   ];
+
+  const categoryBreakdown = Object.values(
+    inspections.reduce<Record<string, { name: string; inspections: number; compliant: number; violations: number }>>((acc, item) => {
+      const name = item.product?.category || 'Other';
+      if (!acc[name]) acc[name] = { name, inspections: 0, compliant: 0, violations: 0 };
+      acc[name].inspections += 1;
+      if (item.status === 'COMPLIANT') acc[name].compliant += 1;
+      if (item.status === 'POTENTIAL_VIOLATIONS') acc[name].violations += 1;
+      return acc;
+    }, {})
+  );
+
+  const regionalDistrictData = Object.values(
+    inspections.reduce<Record<string, { district: string; state: string; inspections: number; compliant: number; violations: number; complianceRate: string }>>((acc, item) => {
+      const loc = item.product?.sampleLocation || 'Regional Division';
+      const parts = loc.split(',').map((p) => p.trim());
+      const district = parts.length > 1 ? parts[parts.length - 2] : loc;
+      const state = parts.length > 1 ? parts[parts.length - 1] : 'India';
+      if (!acc[district]) {
+        acc[district] = { district, state, inspections: 0, compliant: 0, violations: 0, complianceRate: '0%' };
+      }
+      acc[district].inspections += 1;
+      if (item.status === 'COMPLIANT') acc[district].compliant += 1;
+      if (item.status === 'POTENTIAL_VIOLATIONS') acc[district].violations += 1;
+      acc[district].complianceRate = `${Math.round((acc[district].compliant / acc[district].inspections) * 100)}%`;
+      return acc;
+    }, {})
+  );
 
   return (
     <div className="space-y-6 max-w-7xl mx-auto pb-12">
@@ -72,20 +112,20 @@ export const AnalyticsView: React.FC = () => {
           <span className="text-xs font-bold uppercase text-slate-500">Aggregate Compliance Rate</span>
           <div className="flex items-baseline space-x-3">
             <span className="text-3xl font-extrabold text-slate-900 font-mono">
-              {mockAnalyticsSummary.complianceRatePercent}%
+              {complianceRatePercent}%
             </span>
             <span className="text-xs font-bold text-emerald-600">
-              +3.4% vs prev. quarter
+              Live Database
             </span>
           </div>
-          <p className="text-[11px] text-slate-400">9,845 of 12,480 packages cleared without defect</p>
+          <p className="text-[11px] text-slate-400">{compliantCount} of {totalInspections} packages cleared without defect</p>
         </div>
 
         <div className="bg-white rounded-xl shadow-xs border border-slate-200 p-5 space-y-1">
           <span className="text-xs font-bold uppercase text-slate-500">Avg. AI Screening Latency</span>
           <div className="flex items-baseline space-x-3">
             <span className="text-3xl font-extrabold text-blue-600 font-mono">
-              {mockAnalyticsSummary.averageProcessingTimeSec}s
+              {averageProcessingTimeSec}s
             </span>
             <span className="text-xs font-mono text-slate-500">
               (GPU Edge Accelerated)
@@ -147,7 +187,7 @@ export const AnalyticsView: React.FC = () => {
                   <span>{item.name}</span>
                 </span>
                 <span className="font-mono font-bold text-slate-800">
-                  {item.value.toLocaleString('en-IN')} ({( (item.value / mockAnalyticsSummary.totalInspections) * 100).toFixed(1)}%)
+                  {item.value.toLocaleString('en-IN')} ({totalInspections > 0 ? ((item.value / totalInspections) * 100).toFixed(1) : '0.0'}%)
                 </span>
               </div>
             ))}

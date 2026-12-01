@@ -28,11 +28,7 @@ import {
   Cell
 } from 'recharts';
 import { InspectionRecord } from '../../types';
-import { 
-  inspectionTrendData, 
-  violationCategoryData, 
-  regionalDistrictData 
-} from '../../data/mockAnalytics';
+import { analyticsService } from '../../services/analyticsService';
 import { PageHeader } from '../common/PageHeader';
 
 interface DashboardViewProps {
@@ -57,6 +53,28 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const violationCount = inspections.filter((i) => i.status === 'POTENTIAL_VIOLATIONS').length;
   const reviewCount = inspections.filter((i) => i.status === 'REQUIRES_REVIEW').length;
   const complianceRate = totalCount > 0 ? ((compliantCount / totalCount) * 100).toFixed(1) : '0.0';
+
+  const [inspectionTrendData, setInspectionTrendData] = useState<any[]>([]);
+  const [violationCategoryData, setViolationCategoryData] = useState<any[]>([]);
+  const [regionalDistrictData, setRegionalDistrictData] = useState<any[]>([]);
+
+  useEffect(() => {
+    const loadAnalytics = async () => {
+      try {
+        const [trends, categories, regions] = await Promise.all([
+          analyticsService.getTrends(),
+          analyticsService.getViolationCategories(),
+          analyticsService.getRegionalData()
+        ]);
+        setInspectionTrendData(trends || []);
+        setViolationCategoryData(categories || []);
+        setRegionalDistrictData(regions || []);
+      } catch {
+        // Keep empty arrays if backend is unreachable
+      }
+    };
+    loadAnalytics();
+  }, [inspections]);
 
   const filteredInspections = inspections.filter((i) => {
     const matchesSearch =

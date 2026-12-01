@@ -1,18 +1,18 @@
 import React, { useState } from 'react';
-import { 
-  ShieldCheck, 
-  ArrowRight, 
-  Lock, 
-  User as UserIcon, 
-  CheckCircle2, 
-  Scale, 
-  FileCheck2, 
+import {
+  ShieldCheck,
+  ArrowRight,
+  Lock,
+  User as UserIcon,
+  CheckCircle2,
+  Scale,
+  FileCheck2,
   AlertCircle,
   Apple,
   HeartPulse,
   Bot
 } from 'lucide-react';
-import { useAuth, DEMO_INSPECTOR, DEMO_USER } from '../../context/AuthContext';
+import { useAuth, SEEDED_INSPECTOR_HINT, SEEDED_USER_HINT } from '../../context/AuthContext';
 
 interface LoginViewProps {
   onLaunchDemoScenario: (scenario: 'compliant' | 'violations' | 'review') => void;
@@ -21,9 +21,12 @@ interface LoginViewProps {
 export const LoginView: React.FC<LoginViewProps> = ({
   onLaunchDemoScenario
 }) => {
-  const { login } = useAuth();
+  const { login, register } = useAuth();
+  const [authMode, setAuthMode] = useState<'login' | 'register'>('login');
   const [activeTab, setActiveTab] = useState<'inspector' | 'user'>('inspector');
-  const [badgeOrEmail, setBadgeOrEmail] = useState(DEMO_INSPECTOR.badgeNumber);
+  const [fullName, setFullName] = useState('');
+  const [badgeNumber, setBadgeNumber] = useState('');
+  const [badgeOrEmail, setBadgeOrEmail] = useState(SEEDED_INSPECTOR_HINT.identifier);
   const [password, setPassword] = useState('GovMetrology@2026');
   const [rememberMe, setRememberMe] = useState(true);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -32,21 +35,26 @@ export const LoginView: React.FC<LoginViewProps> = ({
   const handleTabChange = (tab: 'inspector' | 'user') => {
     setActiveTab(tab);
     setErrorMessage(null);
-    if (tab === 'inspector') {
-      setBadgeOrEmail(DEMO_INSPECTOR.badgeNumber);
-      setPassword('GovMetrology@2026');
+    if (authMode === 'login') {
+      if (tab === 'inspector') {
+        setBadgeOrEmail(SEEDED_INSPECTOR_HINT.identifier);
+        setPassword('GovMetrology@2026');
+      } else {
+        setBadgeOrEmail(SEEDED_USER_HINT.email);
+        setPassword('ConsumerHealth@2026');
+      }
     } else {
-      setBadgeOrEmail(DEMO_USER.email || 'priya.sharma@gmail.com');
-      setPassword('ConsumerHealth@2026');
+      setBadgeOrEmail('');
+      setPassword('');
     }
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!badgeOrEmail.trim()) {
-      setErrorMessage(activeTab === 'inspector' 
+      setErrorMessage(activeTab === 'inspector'
         ? 'Please enter your Official Badge Number or Gov Email.'
-        : 'Please enter your Email or Phone Number.');
+        : 'Please enter your Email Address.');
       return;
     }
 
@@ -54,7 +62,15 @@ export const LoginView: React.FC<LoginViewProps> = ({
     setErrorMessage(null);
 
     try {
-      const result = await login(badgeOrEmail, password, activeTab);
+      const result = authMode === 'login'
+        ? await login(badgeOrEmail, password)
+        : await register({
+          name: fullName.trim() || badgeOrEmail.split('@')[0],
+          email: badgeOrEmail.trim(),
+          password,
+          role: activeTab,
+          badgeNumber: activeTab === 'inspector' ? badgeNumber.trim() : undefined
+        });
       if (!result.success) {
         setErrorMessage(result.error || 'Authentication failed. Please verify credentials.');
       }
@@ -66,12 +82,13 @@ export const LoginView: React.FC<LoginViewProps> = ({
   };
 
   const handleQuickFill = (type: 'inspector' | 'user') => {
+    setAuthMode('login');
     handleTabChange(type);
   };
 
   return (
     <div className="min-h-screen bg-slate-950 text-white flex flex-col justify-between select-none">
-      
+
       {/* Top Gov Header */}
       <header className="border-b border-slate-800/80 px-6 py-4 flex items-center justify-between">
         <div className="flex items-center space-x-3">
@@ -102,7 +119,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
 
       {/* Hero & Login Section */}
       <div className="max-w-6xl mx-auto px-4 py-12 w-full grid grid-cols-1 lg:grid-cols-12 gap-12 items-center">
-        
+
         {/* Left Column: Platform Overview (7 cols) */}
         <div className="lg:col-span-7 space-y-6">
           <div className="inline-flex items-center space-x-2 bg-blue-900/60 border border-blue-400/30 px-3 py-1 rounded-full text-xs text-blue-300 font-semibold">
@@ -169,18 +186,17 @@ export const LoginView: React.FC<LoginViewProps> = ({
 
         {/* Right Column: Authentication Card (5 cols) */}
         <div className="lg:col-span-5 bg-slate-900/90 border border-slate-800 rounded-2xl p-6 sm:p-8 shadow-2xl backdrop-blur-xs space-y-6">
-          
+
           {/* Role Selection Tabs */}
           <div>
             <div className="flex rounded-lg bg-slate-950 p-1 border border-slate-800 mb-4">
               <button
                 type="button"
                 onClick={() => handleTabChange('inspector')}
-                className={`flex-1 py-2 text-xs font-bold rounded-md flex items-center justify-center space-x-2 transition cursor-pointer ${
-                  activeTab === 'inspector'
+                className={`flex-1 py-2 text-xs font-bold rounded-md flex items-center justify-center space-x-2 transition cursor-pointer ${activeTab === 'inspector'
                     ? 'bg-blue-600 text-white shadow-md'
                     : 'text-slate-400 hover:text-white'
-                }`}
+                  }`}
               >
                 <Scale className="h-3.5 w-3.5" />
                 <span>Officer Portal</span>
@@ -188,20 +204,40 @@ export const LoginView: React.FC<LoginViewProps> = ({
               <button
                 type="button"
                 onClick={() => handleTabChange('user')}
-                className={`flex-1 py-2 text-xs font-bold rounded-md flex items-center justify-center space-x-2 transition cursor-pointer ${
-                  activeTab === 'user'
+                className={`flex-1 py-2 text-xs font-bold rounded-md flex items-center justify-center space-x-2 transition cursor-pointer ${activeTab === 'user'
                     ? 'bg-emerald-600 text-white shadow-md'
                     : 'text-slate-400 hover:text-white'
-                }`}
+                  }`}
               >
                 <Apple className="h-3.5 w-3.5" />
                 <span>Citizen / User Portal</span>
               </button>
             </div>
 
-            <h2 className="text-xl font-bold text-white">
-              {activeTab === 'inspector' ? 'Enforcement Officer Login' : 'Citizen Health & Food Portal'}
-            </h2>
+            <div className="flex items-center justify-between">
+              <h2 className="text-xl font-bold text-white">
+                {authMode === 'login'
+                  ? (activeTab === 'inspector' ? 'Enforcement Officer Login' : 'Citizen Health & Food Portal')
+                  : (activeTab === 'inspector' ? 'Register Officer Account' : 'Create Citizen Account')}
+              </h2>
+              <button
+                type="button"
+                onClick={() => {
+                  const next = authMode === 'login' ? 'register' : 'login';
+                  setAuthMode(next);
+                  setErrorMessage(null);
+                  if (next === 'register') {
+                    setBadgeOrEmail('');
+                    setPassword('');
+                  } else {
+                    handleTabChange(activeTab);
+                  }
+                }}
+                className="text-xs font-semibold text-blue-400 hover:text-blue-300 underline cursor-pointer"
+              >
+                {authMode === 'login' ? 'Create Account' : 'Back to Sign In'}
+              </button>
+            </div>
             <p className="text-xs text-slate-400 mt-1">
               {activeTab === 'inspector'
                 ? 'Sign in with your official Legal Metrology credentials.'
@@ -217,9 +253,36 @@ export const LoginView: React.FC<LoginViewProps> = ({
           )}
 
           <form onSubmit={handleSubmit} className="space-y-4 text-xs">
+            {authMode === 'register' && (
+              <>
+                <div>
+                  <label className="font-semibold text-slate-300 block mb-1">Full Name</label>
+                  <input
+                    type="text"
+                    value={fullName}
+                    onChange={(e) => setFullName(e.target.value)}
+                    placeholder="e.g. Ananya Verma"
+                    className="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-white placeholder-slate-500 focus:outline-hidden focus:border-blue-500 transition text-xs"
+                    required
+                  />
+                </div>
+                {activeTab === 'inspector' && (
+                  <div>
+                    <label className="font-semibold text-slate-300 block mb-1">Official Badge Number</label>
+                    <input
+                      type="text"
+                      value={badgeNumber}
+                      onChange={(e) => setBadgeNumber(e.target.value)}
+                      placeholder="e.g. LMO-DL-204"
+                      className="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-white placeholder-slate-500 focus:outline-hidden focus:border-blue-500 transition text-xs"
+                    />
+                  </div>
+                )}
+              </>
+            )}
             <div>
               <label className="font-semibold text-slate-300 block mb-1">
-                {activeTab === 'inspector' ? 'Official Badge Number or Gov Email' : 'Email Address or Mobile Number'}
+                {activeTab === 'inspector' && authMode === 'login' ? 'Official Badge Number or Gov Email' : 'Email Address'}
               </label>
               <div className="relative">
                 <UserIcon className="absolute left-3 top-2.5 h-4 w-4 text-slate-500" />
@@ -269,11 +332,10 @@ export const LoginView: React.FC<LoginViewProps> = ({
             <button
               type="submit"
               disabled={isSubmitting}
-              className={`w-full text-white font-bold py-2.5 px-4 rounded-lg flex items-center justify-center space-x-2 shadow-lg transition cursor-pointer ${
-                activeTab === 'inspector'
+              className={`w-full text-white font-bold py-2.5 px-4 rounded-lg flex items-center justify-center space-x-2 shadow-lg transition cursor-pointer ${activeTab === 'inspector'
                   ? 'bg-blue-600 hover:bg-blue-500 disabled:bg-blue-800 shadow-blue-600/30'
                   : 'bg-emerald-600 hover:bg-emerald-500 disabled:bg-emerald-800 shadow-emerald-600/30'
-              }`}
+                }`}
             >
               <span>{isSubmitting ? 'Authenticating...' : (activeTab === 'inspector' ? 'Sign In to Officer Portal' : 'Enter Citizen Portal')}</span>
               <ArrowRight className="h-4 w-4" />
@@ -286,36 +348,34 @@ export const LoginView: React.FC<LoginViewProps> = ({
               <span className="font-semibold text-slate-400">1-Click Quick Access:</span>
               <span className="text-[10px] text-slate-500">Auto-fill &amp; test</span>
             </div>
-            
+
             <div className="grid grid-cols-2 gap-2">
               <button
                 type="button"
                 onClick={() => handleQuickFill('inspector')}
-                className={`p-2 bg-slate-950 hover:bg-slate-800 border rounded-lg text-left transition cursor-pointer ${
-                  activeTab === 'inspector' ? 'border-blue-500/80 bg-blue-950/20' : 'border-slate-800'
-                }`}
+                className={`p-2 bg-slate-950 hover:bg-slate-800 border rounded-lg text-left transition cursor-pointer ${activeTab === 'inspector' ? 'border-blue-500/80 bg-blue-950/20' : 'border-slate-800'
+                  }`}
               >
                 <div className="flex items-center space-x-1.5">
                   <span className="h-2 w-2 rounded-full bg-blue-400"></span>
                   <span className="text-xs font-bold text-slate-200">Legal Metrology Officer</span>
                 </div>
-                <p className="text-[10px] text-slate-400 mt-0.5 truncate">{DEMO_INSPECTOR.name}</p>
-                <p className="text-[9px] font-mono text-slate-500">{DEMO_INSPECTOR.badgeNumber}</p>
+                <p className="text-[10px] text-slate-400 mt-0.5 truncate">Rajesh Sharma</p>
+                <p className="text-[9px] font-mono text-slate-500">{SEEDED_INSPECTOR_HINT.identifier}</p>
               </button>
 
               <button
                 type="button"
                 onClick={() => handleQuickFill('user')}
-                className={`p-2 bg-slate-950 hover:bg-slate-800 border rounded-lg text-left transition cursor-pointer ${
-                  activeTab === 'user' ? 'border-emerald-500/80 bg-emerald-950/20' : 'border-slate-800'
-                }`}
+                className={`p-2 bg-slate-950 hover:bg-slate-800 border rounded-lg text-left transition cursor-pointer ${activeTab === 'user' ? 'border-emerald-500/80 bg-emerald-950/20' : 'border-slate-800'
+                  }`}
               >
                 <div className="flex items-center space-x-1.5">
                   <span className="h-2 w-2 rounded-full bg-emerald-400"></span>
                   <span className="text-xs font-bold text-slate-200">Citizen / Consumer</span>
                 </div>
-                <p className="text-[10px] text-slate-400 mt-0.5 truncate">{DEMO_USER.name}</p>
-                <p className="text-[9px] font-mono text-emerald-400">Instant Access</p>
+                <p className="text-[10px] text-slate-400 mt-0.5 truncate">Priya Sharma</p>
+                <p className="text-[9px] font-mono text-emerald-400">{SEEDED_USER_HINT.email}</p>
               </button>
             </div>
           </div>

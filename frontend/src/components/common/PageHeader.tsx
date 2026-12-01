@@ -1,5 +1,6 @@
 import React from 'react';
 import { ChevronRight } from 'lucide-react';
+import { useAuth } from '../../context/AuthContext';
 
 export interface BreadcrumbItem {
   label: string;
@@ -23,6 +24,8 @@ export const PageHeader: React.FC<PageHeaderProps> = ({
   actions,
   breadcrumbs
 }) => {
+  const { user } = useAuth();
+  const isOfficer = user?.role === 'inspector';
   return (
     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-200 pb-4 mb-6">
       <div className="space-y-1">
@@ -53,7 +56,7 @@ export const PageHeader: React.FC<PageHeaderProps> = ({
               {category}
             </span>
             <span className="text-xs text-slate-400 font-mono hidden md:inline">
-              Rule 6 &amp; 7 PCR Surveillance Engine
+              {isOfficer ? 'Rule 6 & 7 PCR Surveillance Engine' : 'FSSAI & Consumer Nutrition Intelligence'}
             </span>
           </div>
         )}

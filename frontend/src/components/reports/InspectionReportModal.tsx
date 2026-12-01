@@ -12,18 +12,25 @@ import {
   QrCode
 } from 'lucide-react';
 import { InspectionRecord } from '../../types';
+import { inspectionService } from '../../services/inspectionService';
 
 interface InspectionReportModalProps {
   inspection: InspectionRecord;
   onClose: () => void;
+  onOpenReview?: () => void;
 }
 
 export const InspectionReportModal: React.FC<InspectionReportModalProps> = ({
   inspection,
-  onClose
+  onClose,
+  onOpenReview
 }) => {
   const handlePrint = () => {
     window.print();
+  };
+
+  const handleDownloadPdf = async () => {
+    await inspectionService.downloadCertificatePdf(inspection.id);
   };
 
   const formattedDate = new Date(inspection.inspectionDate).toLocaleDateString('en-IN', {
@@ -48,12 +55,28 @@ export const InspectionReportModal: React.FC<InspectionReportModalProps> = ({
           </div>
 
           <div className="flex items-center space-x-2">
+            {onOpenReview && (
+              <button
+                onClick={onOpenReview}
+                className="flex items-center space-x-1.5 bg-amber-600 hover:bg-amber-700 text-white px-3 py-1.5 rounded-md text-xs font-semibold shadow-sm transition cursor-pointer"
+              >
+                <ShieldCheck className="h-3.5 w-3.5" />
+                <span>Officer Determination</span>
+              </button>
+            )}
+            <button
+              onClick={handleDownloadPdf}
+              className="flex items-center space-x-1.5 bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-1.5 rounded-md text-xs font-semibold shadow-sm transition cursor-pointer"
+            >
+              <Download className="h-3.5 w-3.5" />
+              <span>Download PDF</span>
+            </button>
             <button
               onClick={handlePrint}
-              className="flex items-center space-x-1.5 bg-blue-600 hover:bg-blue-700 text-white px-3 py-1.5 rounded-md text-xs font-semibold shadow-sm transition"
+              className="flex items-center space-x-1.5 bg-blue-600 hover:bg-blue-700 text-white px-3 py-1.5 rounded-md text-xs font-semibold shadow-sm transition cursor-pointer"
             >
               <Printer className="h-3.5 w-3.5" />
-              <span>Print / Save as PDF</span>
+              <span>Print</span>
             </button>
             <button
               onClick={onClose}

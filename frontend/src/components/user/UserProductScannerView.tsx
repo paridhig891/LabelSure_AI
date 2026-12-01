@@ -19,19 +19,21 @@ import {
   Bot
 } from 'lucide-react';
 import { UserFoodProduct } from '../../types';
-import { sampleUserProducts } from '../../data/userFoodData';
 import { sampleProducts } from '../../data/sampleImages';
+import { consumerService } from '../../services/consumerService';
 import { PageHeader } from '../common/PageHeader';
 import { useToast } from '../common/Toast';
 
 interface UserProductScannerViewProps {
   currentProduct: UserFoodProduct;
+  products?: UserFoodProduct[];
   onSelectProduct: (product: UserFoodProduct) => void;
   onNavigate: (view: string) => void;
 }
 
 export const UserProductScannerView: React.FC<UserProductScannerViewProps> = ({
   currentProduct,
+  products = [],
   onSelectProduct,
   onNavigate
 }) => {
@@ -102,13 +104,35 @@ export const UserProductScannerView: React.FC<UserProductScannerViewProps> = ({
     setIsCameraActive(false);
   };
 
-  // Analyze product
-  const handleRunScan = () => {
+  // Analyze product using Gemini Vision & save to MySQL
+  const handleRunScan = async () => {
+    if (!selectedImage) {
+      showToast('error', 'No Image Selected', 'Please upload or capture a product label image first.');
+      return;
+    }
     setIsScanning(true);
-    setTimeout(() => {
+    try {
+      const analyzed = await consumerService.scanProduct(selectedImage);
+      onSelectProduct(analyzed);
+      showToast('success', 'AI Analysis Complete', `${analyzed.name} extracted via Gemini Vision & saved.`);
+    } catch (err: any) {
+      showToast('error', 'Scan Failed', err?.message || 'Could not analyze label. Check backend & Gemini API key.');
+    } finally {
       setIsScanning(false);
-      showToast('success', 'Analysis Complete', 'Product packaging, nutrition & declarations evaluated.');
-    }, 1000);
+    }
+  };
+
+  const [isDownloadingPdf, setIsDownloadingPdf] = useState(false);
+  const handleDownloadPdf = async () => {
+    setIsDownloadingPdf(true);
+    try {
+      await consumerService.downloadProductPdf(currentProduct.id, currentProduct.name);
+      showToast('success', 'PDF Downloaded', 'Consumer food analysis report saved.');
+    } catch (err: any) {
+      showToast('error', 'PDF Download Failed', err?.message || 'Could not generate PDF report.');
+    } finally {
+      setIsDownloadingPdf(false);
+    }
   };
 
   const loadSample = (product: UserFoodProduct, sampleSvg: string) => {
@@ -118,7 +142,30 @@ export const UserProductScannerView: React.FC<UserProductScannerViewProps> = ({
     showToast('info', 'Sample Loaded', product.name);
   };
 
-  const comp = currentProduct.complianceSummary;
+  const comp = currentProduct?.complianceSummary || {
+    score: 0,
+    status: 'REQUIRES_REVIEW',
+    mrp: '—',
+    batchNo: '—',
+    expiryDate: '—',
+    manufacturer: '—',
+    grievanceContact: '—'
+  };
+  const healthAlerts = currentProduct?.healthAlerts || [];
+  const ingredients = currentProduct?.ingredients || [];
+  const nutrition = currentProduct?.nutrition || {
+    servingSize: '30 g',
+    calories: 0,
+    totalFat: 0,
+    saturatedFat: 0,
+    transFat: 0,
+    carbohydrates: 0,
+    totalSugar: 0,
+    addedSugar: 0,
+    protein: 0,
+    sodium: 0,
+    fiber: 0
+  };
 
   return (
     <div className="space-y-6 max-w-7xl mx-auto pb-12">
@@ -147,51 +194,36 @@ export const UserProductScannerView: React.FC<UserProductScannerViewProps> = ({
         }
       />
 
-      {/* Top Demo Bar */}
-      <div className="bg-slate-900 border border-slate-800 rounded-xl p-4 text-white flex flex-col md:flex-row items-center justify-between gap-4">
-        <div className="flex items-center space-x-3">
-          <div className="h-9 w-9 rounded-lg bg-emerald-600/30 border border-emerald-500/40 flex items-center justify-center text-emerald-400">
-            <Sparkles className="h-5 w-5" />
+      {/* Saved Products Bar */}
+      {products.length > 0 && (
+        <div className="bg-slate-900 border border-slate-800 rounded-xl p-4 text-white flex flex-col md:flex-row items-center justify-between gap-4">
+          <div className="flex items-center space-x-3">
+            <div className="h-9 w-9 rounded-lg bg-emerald-600/30 border border-emerald-500/40 flex items-center justify-center text-emerald-400">
+              <Sparkles className="h-5 w-5" />
+            </div>
+            <div>
+              <p className="text-xs font-bold">Scanned &amp; Cataloged Products</p>
+              <p className="text-[11px] text-slate-400">Select a previously analyzed product or scan a new label below</p>
+            </div>
           </div>
-          <div>
-            <p className="text-xs font-bold">1-Click Test Packages</p>
-            <p className="text-[11px] text-slate-400">Instantly test pre-configured packaged foods</p>
-          </div>
-        </div>
 
-        <div className="flex flex-wrap gap-2">
-          <button
-            onClick={() => loadSample(sampleUserProducts[0], sampleProducts.compliantBiscuit.imageSvg)}
-            className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition cursor-pointer ${
-              currentProduct.id === sampleUserProducts[0].id
-                ? 'bg-emerald-600 text-white border-emerald-500 shadow-xs'
-                : 'bg-slate-800 text-slate-300 border-slate-700 hover:bg-slate-700'
-            }`}
-          >
-            Choco Delight Biscuit (120g)
-          </button>
-          <button
-            onClick={() => loadSample(sampleUserProducts[1], sampleProducts.defectiveSnacks.imageSvg)}
-            className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition cursor-pointer ${
-              currentProduct.id === sampleUserProducts[1].id
-                ? 'bg-emerald-600 text-white border-emerald-500 shadow-xs'
-                : 'bg-slate-800 text-slate-300 border-slate-700 hover:bg-slate-700'
-            }`}
-          >
-            Instant Masala Noodles (70g)
-          </button>
-          <button
-            onClick={() => loadSample(sampleUserProducts[2], sampleProducts.shampooReview.imageSvg)}
-            className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition cursor-pointer ${
-              currentProduct.id === sampleUserProducts[2].id
-                ? 'bg-emerald-600 text-white border-emerald-500 shadow-xs'
-                : 'bg-slate-800 text-slate-300 border-slate-700 hover:bg-slate-700'
-            }`}
-          >
-            Mango Nectar Drink (200ml)
-          </button>
+          <div className="flex flex-wrap gap-2">
+            {products.slice(0, 5).map((prod) => (
+              <button
+                key={prod.id}
+                onClick={() => loadSample(prod, prod.imageUrl || sampleProducts.compliantBiscuit.imageSvg)}
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition cursor-pointer ${
+                  currentProduct.id === prod.id
+                    ? 'bg-emerald-600 text-white border-emerald-500 shadow-xs'
+                    : 'bg-slate-800 text-slate-300 border-slate-700 hover:bg-slate-700'
+                }`}
+              >
+                {prod.name}
+              </button>
+            ))}
+          </div>
         </div>
-      </div>
+      )}
 
       {/* Main 2-Column Interface: Intake + Inspection-Grade Report */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
@@ -307,7 +339,7 @@ export const UserProductScannerView: React.FC<UserProductScannerViewProps> = ({
               <HeartPulse className="h-4 w-4 text-rose-500 mb-1 group-hover:scale-110 transition" />
               <p className="text-xs font-bold text-slate-900">Health Warnings</p>
               <p className="text-[10px] text-slate-500">
-                {currentProduct.healthAlerts.length} Active Warnings
+                {healthAlerts.length} Active Warnings
               </p>
             </button>
 
@@ -318,7 +350,7 @@ export const UserProductScannerView: React.FC<UserProductScannerViewProps> = ({
               <BookOpen className="h-4 w-4 text-blue-500 mb-1 group-hover:scale-110 transition" />
               <p className="text-xs font-bold text-slate-900">Ingredient Radar</p>
               <p className="text-[10px] text-slate-500">
-                {currentProduct.ingredients.length} Ingredients Decoded
+                {ingredients.length} Ingredients Decoded
               </p>
             </button>
           </div>
@@ -493,6 +525,15 @@ export const UserProductScannerView: React.FC<UserProductScannerViewProps> = ({
               >
                 <Bot className="h-4 w-4 text-purple-600" />
                 <span>Ask AI</span>
+              </button>
+
+              <button
+                onClick={handleDownloadPdf}
+                disabled={isDownloadingPdf}
+                className="flex-1 bg-slate-900 hover:bg-slate-800 disabled:bg-slate-600 text-white font-bold py-2 px-3 rounded-lg text-xs flex items-center justify-center space-x-1.5 transition cursor-pointer"
+              >
+                <FileText className="h-4 w-4 text-blue-400" />
+                <span>{isDownloadingPdf ? 'Generating...' : 'Download PDF'}</span>
               </button>
             </div>
 

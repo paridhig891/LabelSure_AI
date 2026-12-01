@@ -1,6 +1,6 @@
 /**
- * LabelSure AI - Standard Production HTTP API Client
- * Configured for backend REST service connection with token authentication
+ * LabelSure AI - Production HTTP API Client
+ * Connects to Spring Boot REST backend with JWT Bearer authentication
  */
 
 export interface ApiResponse<T> {
@@ -17,27 +17,28 @@ export interface ApiError {
   details?: any;
 }
 
+const TOKEN_STORAGE_KEY = 'labelsure_jwt_v2';
+
 class ApiClient {
   private baseUrl: string;
   private token: string | null = null;
-  private isBackendAvailable: boolean | null = null;
 
   constructor() {
     this.baseUrl = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000/api/v1';
-    this.token = localStorage.getItem('labelsure_token') || 'demo_officer_token_mp412';
+    this.token = localStorage.getItem(TOKEN_STORAGE_KEY);
   }
 
   public setToken(token: string | null) {
     this.token = token;
     if (token) {
-      localStorage.setItem('labelsure_token', token);
+      localStorage.setItem(TOKEN_STORAGE_KEY, token);
     } else {
-      localStorage.removeItem('labelsure_token');
+      localStorage.removeItem(TOKEN_STORAGE_KEY);
     }
   }
 
   public getToken(): string | null {
-    return this.token;
+    return this.token || localStorage.getItem(TOKEN_STORAGE_KEY);
   }
 
   public getBaseUrl(): string {
@@ -46,24 +47,21 @@ class ApiClient {
 
   public setBaseUrl(url: string) {
     this.baseUrl = url;
-    this.isBackendAvailable = null;
   }
 
-  public async checkHealth(): Promise<{ online: boolean; latencyMs: number; url: string }> {
+  public async checkHealth(): Promise<{ online: boolean; latencyMs: number; url: string; details?: any }> {
     const start = performance.now();
     try {
       const response = await fetch(`${this.baseUrl}/health`, {
         method: 'GET',
         headers: { Accept: 'application/json' },
-        signal: AbortSignal.timeout(2000)
+        signal: AbortSignal.timeout(3000)
       });
       const latencyMs = Math.round(performance.now() - start);
-      const online = response.ok;
-      this.isBackendAvailable = online;
-      return { online, latencyMs, url: this.baseUrl };
+      const json = response.ok ? await response.json() : null;
+      return { online: response.ok, latencyMs, url: this.baseUrl, details: json?.data };
     } catch {
       const latencyMs = Math.round(performance.now() - start);
-      this.isBackendAvailable = false;
       return { online: false, latencyMs, url: this.baseUrl };
     }
   }
@@ -75,10 +73,39 @@ class ApiClient {
     if (!isFormData) {
       headers['Content-Type'] = 'application/json';
     }
-    if (this.token) {
-      headers['Authorization'] = `Bearer ${this.token}`;
+    const activeToken = this.getToken();
+    if (activeToken) {
+      headers['Authorization'] = `Bearer ${activeToken}`;
     }
     return headers;
+  }
+
+  private async handleResponse<T>(response: Response): Promise<T> {
+    const text = await response.text();
+    let json: any = null;
+    try {
+      json = text ? JSON.parse(text) : null;
+    } catch {
+      json = null;
+    }
+
+    if (!response.ok) {
+      throw {
+        status: response.status,
+        message: json?.error || json?.message || `HTTP ${response.status}: ${response.statusText}`,
+        details: json
+      } as ApiError;
+    }
+
+    if (json && json.success === false) {
+      throw {
+        status: response.status,
+        message: json.error || 'Request failed',
+        details: json
+      } as ApiError;
+    }
+
+    return json && json.data !== undefined ? json.data : json;
   }
 
   public async get<T>(endpoint: string, params?: Record<string, string>): Promise<T> {
@@ -95,16 +122,7 @@ class ApiClient {
       method: 'GET',
       headers: this.getHeaders()
     });
-
-    if (!response.ok) {
-      throw {
-        status: response.status,
-        message: `HTTP ${response.status}: ${response.statusText}`
-      } as ApiError;
-    }
-
-    const json = await response.json();
-    return json.data !== undefined ? json.data : json;
+    return this.handleResponse<T>(response);
   }
 
   public async post<T>(endpoint: string, body?: any): Promise<T> {
@@ -114,16 +132,7 @@ class ApiClient {
       headers: this.getHeaders(isFormData),
       body: isFormData ? body : JSON.stringify(body)
     });
-
-    if (!response.ok) {
-      throw {
-        status: response.status,
-        message: `HTTP ${response.status}: ${response.statusText}`
-      } as ApiError;
-    }
-
-    const json = await response.json();
-    return json.data !== undefined ? json.data : json;
+    return this.handleResponse<T>(response);
   }
 
   public async put<T>(endpoint: string, body?: any): Promise<T> {
@@ -133,16 +142,7 @@ class ApiClient {
       headers: this.getHeaders(isFormData),
       body: isFormData ? body : JSON.stringify(body)
     });
-
-    if (!response.ok) {
-      throw {
-        status: response.status,
-        message: `HTTP ${response.status}: ${response.statusText}`
-      } as ApiError;
-    }
-
-    const json = await response.json();
-    return json.data !== undefined ? json.data : json;
+    return this.handleResponse<T>(response);
   }
 
   public async delete<T>(endpoint: string): Promise<T> {
@@ -150,18 +150,38 @@ class ApiClient {
       method: 'DELETE',
       headers: this.getHeaders()
     });
+    return this.handleResponse<T>(response);
+  }
+
+  public async downloadPdf(endpoint: string, filename: string): Promise<void> {
+    const headers: Record<string, string> = {};
+    const activeToken = this.getToken();
+    if (activeToken) {
+      headers['Authorization'] = `Bearer ${activeToken}`;
+    }
+
+    const response = await fetch(`${this.baseUrl}${endpoint}`, {
+      method: 'GET',
+      headers
+    });
 
     if (!response.ok) {
       throw {
         status: response.status,
-        message: `HTTP ${response.status}: ${response.statusText}`
+        message: `Failed to download PDF (HTTP ${response.status})`
       } as ApiError;
     }
 
-    const json = await response.json();
-    return json.data !== undefined ? json.data : json;
+    const blob = await response.blob();
+    const url = window.URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    window.URL.revokeObjectURL(url);
   }
 }
 
 export const apiClient = new ApiClient();
-

@@ -10,8 +10,7 @@ import {
   ExternalLink,
   Tag
 } from 'lucide-react';
-import { UserFoodProduct } from '../../types';
-import { commonFoodAdditivesDict } from '../../data/userFoodData';
+import { UserFoodProduct, IngredientItem } from '../../types';
 import { PageHeader } from '../common/PageHeader';
 
 interface UserIngredientExplainerViewProps {
@@ -26,21 +25,19 @@ export const UserIngredientExplainerView: React.FC<UserIngredientExplainerViewPr
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<string>('ALL');
 
-  // All entries from dictionary + current product ingredients
-  const allAdditives = Object.values(commonFoodAdditivesDict);
+  const allIngredients: IngredientItem[] = currentProduct.ingredients || [];
 
-  // Filter dictionary based on search query
-  const filteredGlossary = allAdditives.filter((item) => {
-    const matchesSearch = 
+  const filteredGlossary = allIngredients.filter((item) => {
+    const matchesSearch =
       item.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      item.insCode.toLowerCase().includes(searchQuery.toLowerCase()) ||
+      (item.insCode || '').toLowerCase().includes(searchQuery.toLowerCase()) ||
       item.category.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      item.explanation.toLowerCase().includes(searchQuery.toLowerCase());
+      item.plainExplanation.toLowerCase().includes(searchQuery.toLowerCase());
     const matchesCategory = selectedCategory === 'ALL' || item.category === selectedCategory;
     return matchesSearch && matchesCategory;
   });
 
-  const categories = ['ALL', 'Emulsifier', 'Flavor Enhancer', 'Raising Agent', 'Acidity Regulator & Antioxidant', 'Food Coloring', 'Fats & Oils', 'Sweetener & Humectant'];
+  const categories = ['ALL', ...Array.from(new Set(allIngredients.map((i) => i.category)))];
 
   return (
     <div className="space-y-6 max-w-7xl mx-auto pb-12">
@@ -170,27 +167,29 @@ export const UserIngredientExplainerView: React.FC<UserIngredientExplainerViewPr
               <div className="flex items-center justify-between">
                 <div>
                   <h4 className="font-bold text-slate-900 text-sm">{item.name}</h4>
-                  <span className="text-[10px] font-mono font-bold text-blue-700 bg-blue-50 px-2 py-0.5 rounded border border-blue-200">
-                    {item.insCode}
-                  </span>
+                  {item.insCode && (
+                    <span className="text-[10px] font-mono font-bold text-blue-700 bg-blue-50 px-2 py-0.5 rounded border border-blue-200">
+                      {item.insCode}
+                    </span>
+                  )}
                 </div>
                 <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${
-                  item.safety === 'safe'
+                  item.safetyRating === 'safe'
                     ? 'bg-emerald-50 text-emerald-800 border-emerald-300'
-                    : item.safety === 'moderate'
+                    : item.safetyRating === 'moderate'
                     ? 'bg-amber-50 text-amber-800 border-amber-300'
                     : 'bg-rose-50 text-rose-800 border-rose-300'
                 }`}>
-                  {item.safety === 'safe' ? 'Safe' : item.safety === 'moderate' ? 'Moderate' : 'Caution'}
+                  {item.safetyRating === 'safe' ? 'Safe' : item.safetyRating === 'moderate' ? 'Moderate' : 'Caution'}
                 </span>
               </div>
 
               <p className="text-slate-600 leading-relaxed">
-                {item.explanation}
+                {item.plainExplanation}
               </p>
 
               <div className="p-2.5 bg-white rounded-lg border border-slate-200 text-[11px] text-slate-600">
-                <strong className="text-slate-800">Health Impact:</strong> {item.healthNotes}
+                <strong className="text-slate-800">Functional Purpose:</strong> {item.purpose}
               </div>
             </div>
           ))}
